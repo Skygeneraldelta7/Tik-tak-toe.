@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Tic-Tac-Toe in drei Ebenen</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--c:20px;--bg:#fbfbfa;--fg:#1d2024;--mut:#667;--ln:#b9bec6;--box:#e9ecef;--x:#185FA5;--o:#993556;--ok:#1D9E75;--hi:rgba(29,158,117,.26);box-sizing:border-box;padding:env(safe-area-inset-top,0px) 12px env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--bg:#17191c;--fg:#eceef1;--mut:#9aa0aa;--ln:#4a4f58;--box:#24272c;--x:#85B7EB;--o:#ED93B1;--hi:rgba(93,202,165,.28)}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+h1{font-size:18px;font-weight:500;margin:12px 0 8px}
+#st{min-height:44px;font-size:15px;margin:0 0 8px}
+#st b{font-weight:500;font-size:17px}
+.X{color:var(--x)}.O{color:var(--o)}
+.row{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center}
+button,input{font:inherit;font-size:14px;color:var(--fg);background:var(--box);border:1px solid var(--ln);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+input{width:120px;background:var(--bg)}
+#who{font-size:14px;color:var(--mut);margin:0 0 8px;min-height:20px}
+#wrap{display:flex;height:58vh;overflow:auto;border:1px solid var(--ln);border-radius:8px;padding:8px;-webkit-overflow-scrolling:touch}
+#big{display:grid;grid-template-columns:repeat(3,auto);gap:calc(var(--c)*.5);margin:0 auto;flex:none;align-content:start}
+.mid{position:relative;display:grid;grid-template-columns:repeat(3,auto);gap:calc(var(--c)*.25);padding:calc(var(--c)*.2);background:var(--box);border-radius:6px}
+.sm{position:relative;display:grid;grid-template-columns:repeat(3,var(--c));gap:1px;background:var(--ln);border:1px solid var(--ln)}
+.ce{width:var(--c);height:var(--c);padding:0;border:0;border-radius:0;background:var(--bg);font:500 calc(var(--c)*.7)/1 system-ui,sans-serif;color:var(--fg);cursor:pointer;-webkit-text-fill-color:currentColor;opacity:1}
+.ce.X{color:var(--x)}.ce.O{color:var(--o)}
+.ce:disabled{cursor:default;opacity:1}
+.sm.act{outline:2px solid var(--ok);outline-offset:1px;z-index:1}
+.sm.act .ce:not(:disabled){background:var(--hi)}
+.won::after{content:attr(data-w);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:500;pointer-events:none;background:color-mix(in srgb,var(--bg) 80%,transparent)}
+.sm.won::after{font-size:calc(var(--c)*2.4)}
+.mid.won::after{font-size:calc(var(--c)*8);border-radius:6px}
+.wX::after{color:var(--x)}.wO::after{color:var(--o)}.wD::after{color:var(--mut)}
+#hint{font-size:13px;color:var(--mut);margin:8px 0}
+</style>
+</head>
+<body>
+<h1>Tic-Tac-Toe in drei Ebenen</h1>
+<div class="row">
+<input id="code" placeholder="Raumcode" maxlength="20" autocapitalize="none" autocomplete="off" aria-label="Raumcode">
+<button id="op">Online-Raum öffnen</button>
+<button id="lo">Am selben Gerät</button>
+</div>
+<div id="who"></div>
+<div class="row"><button id="jn" hidden>Beitreten</button></div>
+<div id="st"></div>
+<div class="row">
+<button id="zo">Kleiner</button><button id="zi">Größer</button><button id="un">Zug zurück</button><button id="rs">Neustart</button>
+</div>
+<div id="wrap"><div id="big"></div></div>
+<div id="hint">Grün markiert: Hier darf der nächste Zug hin. Das kleine Brett, in das man setzt, bestimmt das mittlere Brett des Gegners. Das Feld bestimmt dort das kleine Brett. Online: Beide öffnen denselben Raumcode, dann tritt jeder einer Seite bei.</div>
+<script src="engine.js"></script>
+<script>
+const POS=['oben links','oben Mitte','oben rechts','Mitte links','Mitte','Mitte rechts','unten links','unten Mitte','unten rechts'];
+const SZ=[10,20,32];
+const $=id=>document.getElementById(id);
+let z=1,g=new Game(''),mode='local',es=null,code='',D={x:false,o:false,seat:null,moves:''},busy=false,last=null,rsT=null,lost=false;
+const E={mid:[],sm:[],ce:[]};
+function mkToken(){try{let t=localStorage.getItem('ttt3');if(t)return t;t=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('ttt3',t);return t}catch(e){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}}
+const token=mkToken();
+async function api(p,b){const r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Fehler');return j}
+const canPlay=()=>mode==='local'||(!!D.seat&&D.seat===g.turn&&D.x&&D.o&&!busy);
+function build(){const B=$('big');B.innerHTML='';
+for(let m=0;m<9;m++){const md=document.createElement('div');E.mid[m]=md;
+for(let s=0;s<9;s++){const sm=document.createElement('div');E.sm[m*9+s]=sm;
+for(let c=0;c<9;c++){const b=document.createElement('button');b.onclick=()=>click(m,s,c);b.setAttribute('aria-label','Feld '+POS[m]+', '+POS[s]+', '+POS[c]);E.ce[(m*9+s)*9+c]=b;sm.append(b)}
+md.append(sm)}B.append(md)}}
+const sym=v=>v==='D'?'–':v||'';
+function update(){const{cells,sr,mr,big,turn,target,moves}=g,A=g.allowed(),cp=canPlay();
+for(let m=0;m<9;m++){E.mid[m].className='mid'+(mr[m]?' won w'+mr[m]:'');E.mid[m].dataset.w=sym(mr[m]);
+for(let s=0;s<9;s++){const k=m*9+s,sm=E.sm[k];sm.className='sm'+(sr[m][s]?' won w'+sr[m][s]:'')+(A.has(k)?' act':'');sm.dataset.w=sym(sr[m][s]);
+for(let c=0;c<9;c++){const v=cells[m][s][c],b=E.ce[k*9+c];b.textContent=v||'';b.className='ce'+(v?' '+v:'');b.disabled=!(cp&&A.has(k)&&!v)}}}
+const you=mode==='online'&&D.seat===turn?' (du)':'';
+const t=`<b class="${turn}">${turn}</b>${you}`;let h;
+if(big)h=big==='D'?'<b>Unentschieden.</b> Kein Spieler hat drei mittlere Bretter in einer Reihe.':`<b class="${big}">${big} hat gewonnen!</b> Drei mittlere Bretter in einer Reihe.`;
+else if(A.size===1){const[tm,ts]=target;h=`${t} ist dran: mittleres Brett ${POS[tm]}, kleines Brett ${POS[ts]}.`}
+else if(target&&mr[target[0]]===null)h=`${t} ist dran: mittleres Brett ${POS[target[0]]}, kleines Brett frei wählbar, weil das Zielbrett schon entschieden ist.`;
+else if(target)h=`${t} ist dran: Das mittlere Zielbrett ist entschieden, setze auf ein beliebiges grünes Brett.`;
+else h=`${t} ist dran: erster Zug, setze auf ein beliebiges Feld.`;
+$('st').innerHTML=h;
+$('un').disabled=mode!=='local'||!moves.length;$('rs').disabled=mode==='online'&&!D.seat;return A}
+function who(){const w=$('who'),j=$('jn');
+if(mode==='local'){w.textContent='Am selben Gerät: Ihr wechselt euch ab.';j.hidden=true;return}
+if(lost){w.textContent='Verbindung wird aufgebaut. Der Server braucht nach längerer Pause bis zu einer Minute zum Aufwachen.';j.hidden=true;return}
+const f=v=>v?'belegt':'frei';
+w.textContent=`Raum ${code}: X ${f(D.x)}, O ${f(D.o)}. `+(D.seat?`Du spielst ${D.seat}.`:'Du schaust zu.')+(D.x&&D.o?'':' Warte auf den zweiten Spieler.');
+j.hidden=!(!D.seat&&(!D.x||!D.o))}
+function center(el){const w=$('wrap'),a=el.getBoundingClientRect(),b=w.getBoundingClientRect();
+w.scrollTo({left:w.scrollLeft+a.left-b.left-(b.width-a.width)/2,top:w.scrollTop+a.top-b.top-(b.height-a.height)/2,behavior:'smooth'})}
+function focusTarget(A){if(g.big||!g.target)return;const[tm]=g.target;if(A.size===1)center(E.sm[[...A][0]]);else if(g.mr[tm]===null)center(E.mid[tm])}
+async function click(m,s,c){if(g.big||g.cells[m][s][c])return;
+if(mode==='local'){g.play(m,s,c);focusTarget(update());return}
+if(!canPlay())return;busy=true;update();
+try{await api('/api/move',{room:code,token,m,s,c})}catch(e){$('who').textContent=e.message}
+busy=false;update()}
+function openRoom(){const v=$('code').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+if(v.length<3){$('who').textContent='Der Raumcode braucht mindestens 3 Buchstaben oder Zahlen.';return}
+if(es)es.close();code=v;mode='online';last=null;lost=false;D={x:false,o:false,seat:null,moves:''};location.hash=v;
+g=new Game('');who();update();
+es=new EventSource('/events?room='+v+'&token='+token);
+es.onmessage=e=>{lost=false;D=JSON.parse(e.data);if(D.moves!==last){last=D.moves;g=new Game(D.moves);who();focusTarget(update())}else{who();update()}};
+es.onerror=()=>{lost=true;who()}}
+async function join(){try{await api('/api/join',{room:code,token})}catch(e){$('who').textContent=e.message}}
+function setZ(){document.documentElement.style.setProperty('--c',SZ[z]+'px');$('zo').disabled=z===0;$('zi').disabled=z===SZ.length-1}
+$('zo').onclick=()=>{z--;setZ();focusTarget(update())};
+$('zi').onclick=()=>{z++;setZ();focusTarget(update())};
+$('un').onclick=()=>{const ms=g.moves.slice(0,-1);g=new Game('');ms.forEach(([m,s,c])=>g.play(m,s,c));focusTarget(update())};
+$('rs').onclick=async()=>{if(mode==='local'){g=new Game('');update();return}
+if(!D.seat)return;const b=$('rs');
+if(b.dataset.ask!=='1'){b.dataset.ask='1';b.textContent='Wirklich neu starten?';rsT=setTimeout(()=>{b.dataset.ask='';b.textContent='Neustart'},3000);return}
+clearTimeout(rsT);b.dataset.ask='';b.textContent='Neustart';try{await api('/api/reset',{room:code,token})}catch(e){$('who').textContent=e.message}};
+$('op').onclick=openRoom;$('jn').onclick=join;
+$('code').onkeydown=e=>{if(e.key==='Enter')openRoom()};
+$('lo').onclick=()=>{if(es){es.close();es=null}mode='local';g=new Game('');who();update()};
+build();setZ();who();update();
+if(location.hash.length>1){$('code').value=location.hash.slice(1);openRoom()}
+setTimeout(()=>{const w=$('wrap');w.scrollLeft=(w.scrollWidth-w.clientWidth)/2;w.scrollTop=(w.scrollHeight-w.clientHeight)/2},50);
+</script>
+</body>
+</html>
