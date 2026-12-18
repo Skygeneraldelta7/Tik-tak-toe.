@@ -13,15 +13,16 @@ const rooms = new Map();
 
 const okCode = c => typeof c === 'string' && /^[a-z0-9]{3,20}$/.test(c);
 const okToken = t => typeof t === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(t);
+const okN = n => Number.isInteger(n) && n >= 1 && n <= 4;
 
-function getRoom(code) {
+function getRoom(code, n) {
   let r = rooms.get(code);
-  if (!r) { r = { x: '', o: '', moves: '', clients: new Set(), t: 0 }; rooms.set(code, r); }
+  if (!r) { r = { n: okN(n) ? n : 3, x: '', o: '', moves: '', clients: new Set(), t: 0 }; rooms.set(code, r); }
   r.t = Date.now();
   return r;
 }
 function view(r, token) {
-  return { x: !!r.x, o: !!r.o, seat: r.x === token ? 'X' : r.o === token ? 'O' : null, moves: r.moves };
+  return { n: r.n, x: !!r.x, o: !!r.o, seat: r.x === token ? 'X' : r.o === token ? 'O' : null, moves: r.moves };
 }
 function push(r) {
   for (const c of r.clients) c.res.write('data: ' + JSON.stringify(view(r, c.token)) + '\n\n');
@@ -53,9 +54,10 @@ http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/events') {
     const code = url.searchParams.get('room'), token = url.searchParams.get('token');
+    const n = parseInt(url.searchParams.get('n'), 10);
     if (!okCode(code) || !okToken(token)) { res.writeHead(400); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
-    const r = getRoom(code), client = { res, token };
+    const r = getRoom(code, n), client = { res, token };
     r.clients.add(client);
     res.write('retry: 2000\n\ndata: ' + JSON.stringify(view(r, token)) + '\n\n');
     req.on('close', () => r.clients.delete(client));
@@ -77,18 +79,19 @@ http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/move') {
       const seat = r.x === t ? 'X' : r.o === t ? 'O' : null;
-      const g = new Game(r.moves);
-      const { m, s, c } = b;
-      if (!seat || !r.x || !r.o || g.big || seat !== g.turn) return json(res, 400, { error: 'Du bist nicht dran' });
-      if (![m, s, c].every(n => Number.isInteger(n) && n >= 0 && n < 9)) return json(res, 400, { error: 'Ungültiges Feld' });
-      if (g.cells[m][s][c] || !g.allowed().has(m * 9 + s)) return json(res, 400, { error: 'Dieser Zug ist nicht erlaubt' });
-      r.moves += '' + m + s + c;
+      const g = new Game(r.n, r.moves);
+      const ci = b.ci;
+      if (!seat || !r.x || !r.o || g.res[0][0] || Game.SYM[g.turn] !== seat) return json(res, 400, { error: 'Du bist nicht dran' });
+      if (!Number.isInteger(ci) || ci < 0 || ci >= g.cells.length) return json(res, 400, { error: 'Ungültiges Feld' });
+      if (g.cells[ci] || !g.allowed().has(Math.floor(ci / 9))) return json(res, 400, { error: 'Dieser Zug ist nicht erlaubt' });
+      r.moves += ci.toString(9).padStart(r.n, '0');
       push(r);
       return json(res, 200, { ok: true });
     }
 
     if (url.pathname === '/api/reset') {
       if (r.x !== t && r.o !== t) return json(res, 400, { error: 'Nur Spieler dürfen neu starten' });
+      if (b.n !== undefined) { if (!okN(b.n)) return json(res, 400, { error: 'Ungültige Ebenenzahl' }); r.n = b.n; }
       r.moves = '';
       push(r);
       return json(res, 200, { ok: true });
